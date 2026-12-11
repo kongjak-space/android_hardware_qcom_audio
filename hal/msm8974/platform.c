@@ -253,7 +253,7 @@ struct platform_data {
     /* Audio calibration related functions */
     void                       *acdb_handle;
     int                        voice_feature_set;
-    acdb_init_t                acdb_init;
+    acdb_init_v2_t             acdb_init_v2;
     acdb_init_v3_t             acdb_init_v3;
     acdb_init_v4_t             acdb_init_v4;
     acdb_deallocate_t          acdb_deallocate;
@@ -1937,9 +1937,6 @@ static int platform_acdb_init(void *platform)
     char *cvd_version = NULL;
     const char *snd_card_name;
     int result = -1;
-    struct listnode *node;
-    struct meta_key_list *key_info;
-    int key = 0;
 
     cvd_version = calloc(1, MAX_CVD_VERSION_STRING_SIZE);
     if (!cvd_version) {
@@ -1964,11 +1961,15 @@ static int platform_acdb_init(void *platform)
     } else if (my_data->acdb_init_v3) {
         result = my_data->acdb_init_v3(snd_card_name, cvd_version,
                                            &my_data->acdb_meta_key_list);
-    } else if (my_data->acdb_init) {
-        node = list_head(&my_data->acdb_meta_key_list);
-        key_info = node_to_item(node, struct meta_key_list, list);
-        key = key_info->cal_info.nKey;
-        result = my_data->acdb_init(snd_card_name, cvd_version, key);
+    } else if (my_data->acdb_init_v2) {
+        struct listnode *keys = &my_data->acdb_meta_key_list;
+        int key = 0;
+        if (!list_empty(keys)) {
+            const struct meta_key_list *key_info =
+                node_to_item(list_head(keys), struct meta_key_list, list);
+            key = key_info->cal_info.nKey;
+        }
+        result = my_data->acdb_init_v2(snd_card_name, cvd_version, key);
     }
 
     /* Save these variables in platform_data. These will be used
@@ -2444,10 +2445,10 @@ void *platform_init(struct audio_device *adev)
             ALOGE("%s: dlsym error %s for acdb_loader_init_v3", __func__, dlerror());
         }
 
-        my_data->acdb_init = (acdb_init_t)dlsym(my_data->acdb_handle,
-                                                     "acdb_loader_init_v3");
-        if (my_data->acdb_init == NULL) {
-            ALOGE("%s: dlsym error %s for acdb_loader_init_v3", __func__, dlerror());
+        my_data->acdb_init_v2 = (acdb_init_v2_t)dlsym(my_data->acdb_handle,
+                                                     "acdb_loader_init_v2");
+        if (!my_data->acdb_init_v4 && !my_data->acdb_init_v3 && !my_data->acdb_init_v2) {
+            ALOGE("%s: No supported ACDB loader init symbol", __func__);
             goto acdb_init_fail;
         }
 
